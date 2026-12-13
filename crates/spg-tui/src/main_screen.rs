@@ -487,7 +487,7 @@ pub fn command(app: &mut App, c: char) {
     let t = app.cur_track;
     match c {
         'B' => app.msg("Beat-learn needs a tape click input (V-24s) — not available"),
-        'C' => app.msg("Chase: external sync not available yet"),
+        'C' => app.chase(),
         'D' => {
             // As in the original: default No, and A deletes all tracks at once.
             app.ask_choice(format!("Do you wish to delete track {:>2} ? Enter Y or N.", t + 1), &["Yes", "No", "All"], move |a, i| match i {

@@ -278,6 +278,16 @@ impl App {
         self.transport() != Transport::Stopped
     }
 
+    /// Chase (F9, Main C): wait for external sync until any key is pressed (manual p.192).
+    pub fn chase(&mut self) {
+        if self.cfg.engine.clock_in == spg_engine::ClockIn::Internal {
+            self.msg("Chase needs an external clock source (F6 Sync: NO SPP or SONG PTR)");
+        } else if !self.is_running() {
+            let b = crate::windows::current_bar(self);
+            self.toggle_play(b, b == 0);
+        }
+    }
+
     /// Save a snapshot for undo (Ctrl-U). Call before mutating the song.
     pub fn checkpoint(&mut self) {
         self.undo.push(self.song.clone());
@@ -877,8 +887,9 @@ impl App {
                 match n {
                     1 => open(self, WindowId::Qwerty),
                     2 => open(self, WindowId::Metronome),
-                    3 => self.msg("Librarian Options: the Librarian is not part of this version"),
-                    5 => self.msg("Program Name needs the Librarian (not part of this version)"),
+                    3 if self.screen() == ScreenId::Arranger => self.lib.options = Some(()),
+                    3 => self.msg("Librarian Options are in the Bank Arranger (XSETUP, then A)"),
+                    5 => self.msg("Function not available from this screen"),
                     6 => open(self, WindowId::DisplaySetup),
                     9 => open(self, WindowId::Thru),
                     10 => open(self, WindowId::Ddl),
@@ -895,15 +906,7 @@ impl App {
                     self.push_screen(ScreenId::Notepad);
                 }
             }
-            KeyCode::F(9) => {
-                // Chase: wait for external sync until any key is pressed (manual p.192).
-                if self.cfg.engine.clock_in == spg_engine::ClockIn::Internal {
-                    self.msg("Chase needs an external clock source (F6 Sync: NO SPP or SONG PTR)");
-                } else if !self.is_running() {
-                    let b = crate::windows::current_bar(self);
-                    self.toggle_play(b, b == 0);
-                }
-            }
+            KeyCode::F(9) => self.chase(),
             KeyCode::Char(c) if alt && !ctrl => {
                 let src = match c.to_ascii_lowercase() {
                     'i' => ClockSource::Internal,

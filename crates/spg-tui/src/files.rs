@@ -336,6 +336,9 @@ fn fix_scroll(app: &mut App, rows: usize) {
 fn enter_dir(app: &mut App, name: &str) {
     let new = if name == ".." { app.files.dir.parent().map(|p| p.to_path_buf()) } else { Some(app.files.dir.join(name)) };
     if let Some(d) = new {
+        // Like Path: the folder becomes the mode's Config path, so the
+        // Librarian's Bank list (and the next visit) look where you are.
+        *mode_path(app, app.files.mode) = d.to_string_lossy().to_string();
         app.files.dir = d;
         app.files.sel = 0;
         app.files.left = 0;

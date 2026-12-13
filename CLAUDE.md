@@ -39,6 +39,17 @@ cargo run -p spg --release                        # run (needs 80x25+ terminal)
 cargo run -p spg -- --list-ports
 ```
 
+## Releases and the public repo
+- Public at github.com/jenlun/spg-remake. Only `main` and tags are pushed; nothing from `references/` (manual, goldens, INSTMENT.LIB, BASHELP.SEQ, SpG files) may be committed.
+- Version: bump `Cargo.toml` and every internal `version = "x.y.z", path = …` dependency (crates/*, tools/*).
+- `scripts/release.sh VERSION` builds the universal app and dmg, tags `vVERSION` and creates the GitHub release. Set `SPG_SIGN_ID` (Developer ID Application identity) and `SPG_NOTARY` (a notarytool keychain profile) to sign and notarize; without them the build is ad hoc.
+- `docs/screenshot.png`: `cargo run -p spg-gui --example screenshot -- OUT.ppm KEYS 2 25 SONG`, then `sips -s format png`. Use a song of our own, never a Voyetra demo.
+
+## Testing with instruments
+- Never send notes, clock or SysEx to real instruments without asking: Transmit and Single overwrite the synth's memory. Receiving is safe.
+- The DOSBox-X `coremidi` MIDI route falls back to destination 0 (a real port) when its named port is missing, so don't use it for tests.
+- IAC Driver buses echo what is sent to them back as input; with Thru on, that can loop.
+
 ## Phase status
 The roadmap is in `docs/plan.md`.
 
@@ -49,6 +60,6 @@ The roadmap is in `docs/plan.md`.
 | 3 | done | Edit (piano roll, P/L/S edits with Esc-cancel, Ins/Ctrl-WDHQEST note insert, Insert Note Buffer, bar buffers), Note Edit, Step Record (3 modes, MIDI keyboard + damper), MIDI Edit (classes, MIDI line) |
 | 4 | done | Transforms: all Normal + MIDI/Tempo transforms (spg-core/transforms.rs), range with S/E offsets, prompt chains with remembered defaults, KEYSIG, SUPER QUANTIZE, Tap-Tempo |
 | 5 | done | .SNG import (`spg-io/src/sng.rs`, spec in docs/spec/sng-format.md); exact match with original SpG MIDI exports. DOSBox-X harness in `tools/dosbox/` |
-| 8 | started | MIDI Data Analyzer (XSETUP → M; docs/spec/analyzer.md). Universal Librarian: INSTMENT.LIB (read from the Help path; spg-io/instlib.rs, docs/spec/instment-lib.md), Setup + Instrument window, Bank Arranger (Receive, Transmit, Name, Audition, Block-select, bank files as SysEx). Newer instruments as TOML definition files (spg-io/instdef.rs, crates/spg-io/instruments, docs/instruments.md): roland_parts, capture, cc protocols |
+| 8 | started | MIDI Data Analyzer (XSETUP → M; docs/spec/analyzer.md). Universal Librarian: INSTMENT.LIB (read from the Help path; spg-io/instlib.rs, docs/spec/instment-lib.md), Setup + Instrument window, Bank Arranger (Receive, Transmit, Name, Audition, Block-select, bank files as SysEx). Newer instruments as TOML definition files (spg-io/instdef.rs, crates/spg-io/instruments, docs/instruments.md): roland_parts, capture, cc protocols. Not yet tested on the hardware. Open: opening files from Finder (winit `Opened`), the original's bank file format (needs a sample), DX7/TX816 single-voice audition (packed → VCED), JV-1080 rhythm setups |
 | 6 | done | Globals: Sync F6 (MIDI clock slave NO SPP / SONG PTR, PPQ convert), Thru map Shift-F9, Config F4, Display Setup Shift-F6, DDL Shift-F10, Metronome Shift-F2 (speaker click via cpal), QWERTY Shift-F1 (records), Notepad F7, Jukebox, Chase F9 |
 | 7 | done | Screens match the original 4.11 character for character (golden tests: Main, View, Block, Edit/Note/Step/MIDI, Key Help, Options, Config, Sync, Play Range, Punch-In, Bar Number, Transforms, Super Quantize, Tempo, Display Setup, DDL, Metronome, MIDI Thru, QWERTY, Markers, Files, Notepad, Main, View, Block Moves, Group/Arrange, Edit, Note Edit, Step Record, MIDI Edit, Transforms, Files and window prompts). Menu help '/' '?' (texts read at run time from the user's BASHELP.SEQ, only string numbers in code), mouse (/nm disables) |

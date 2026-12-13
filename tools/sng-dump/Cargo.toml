@@ -1,0 +1,10 @@
+[package]
+name = "sng-dump"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+spg-core = { version = "0.1.0", path = "../../crates/spg-core" }
+spg-io = { version = "0.1.0", path = "../../crates/spg-io" }

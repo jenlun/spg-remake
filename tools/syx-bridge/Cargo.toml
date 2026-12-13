@@ -1,0 +1,17 @@
+[package]
+name = "syx-bridge"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+coremidi = "0.9.2"
+spg-io = { path = "../../crates/spg-io" }
+
+[[bin]]
+name = "syx-bridge"
+path = "src/main.rs"
+
+[[bin]]
+name = "lib-probe"
+path = "src/probe.rs"

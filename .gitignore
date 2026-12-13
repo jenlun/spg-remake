@@ -1,0 +1,11 @@
+/target
+.DS_Store
+*.swp
+/references/
+/tools/dosbox/c/
+/tools/dosbox/a/
+/tools/dosbox/lpt1.txt
+/tools/dosbox/run.conf
+/tools/dosbox/run.log
+/dist
+__pycache__/

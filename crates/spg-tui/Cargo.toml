@@ -1,0 +1,21 @@
+[package]
+name = "spg-tui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossterm = "0.29.0"
+dirs = "7.0.0"
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+spg-core = { version = "0.1.0", path = "../spg-core" }
+spg-engine = { version = "0.1.0", path = "../spg-engine" }
+spg-io = { version = "0.1.0", path = "../spg-io" }
+spg-midi = { version = "0.1.0", path = "../spg-midi" }
+
+[dev-dependencies]
+toml = "1.2.3"
+spg-midi = { path = "../spg-midi" }

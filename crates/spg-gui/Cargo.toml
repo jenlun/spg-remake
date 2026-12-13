@@ -1,0 +1,17 @@
+[package]
+name = "spg-gui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossterm = "0.29"
+fontdue = "0.9.5"
+ratatui = "0.30"
+softbuffer = "0.4.8"
+spg-tui = { version = "0.1.0", path = "../spg-tui" }
+winit = "0.30.13"
+
+[dev-dependencies]
+spg-engine = { path = "../spg-engine" }

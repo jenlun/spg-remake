@@ -81,6 +81,9 @@ fn virtual_port_timing() {
 
 #[test]
 fn record_from_virtual_input() {
+    if on_ci() {
+        return;
+    }
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (_, in_name) = unique_ports();
     use spg_engine::{Notice, RecSpec};

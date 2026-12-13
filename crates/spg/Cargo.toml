@@ -6,9 +6,9 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-spg-core = { version = "0.1.0", path = "../spg-core" }
-spg-engine = { version = "0.1.0", path = "../spg-engine" }
-spg-io = { version = "0.1.0", path = "../spg-io" }
-spg-midi = { version = "0.1.0", path = "../spg-midi" }
-spg-tui = { version = "0.1.0", path = "../spg-tui" }
-spg-gui = { version = "0.1.0", path = "../spg-gui" }
+spg-core = { version = "0.2.0", path = "../spg-core" }
+spg-engine = { version = "0.2.0", path = "../spg-engine" }
+spg-io = { version = "0.2.0", path = "../spg-io" }
+spg-midi = { version = "0.2.0", path = "../spg-midi" }
+spg-tui = { version = "0.2.0", path = "../spg-tui" }
+spg-gui = { version = "0.2.0", path = "../spg-gui" }

@@ -1,4 +1,4 @@
-//! Render a screen as the window would draw it: `screenshot OUT.ppm [keys] [scale] [rows]`.
+//! Render a screen as the window would draw it: `screenshot OUT.ppm [keys] [scale] [rows] [SONG]`.
 use ratatui::{backend::TestBackend, Terminal};
 use spg_gui::render;
 
@@ -13,6 +13,9 @@ fn main() -> anyhow::Result<()> {
     let engine = spg_engine::start(cfg.ports.clone().unwrap_or_default(), cfg.engine.clone());
     let mut app = spg_tui::app::App::new(cfg, engine);
     spg_tui::ui::set_screen_size(80, rows);
+    if let Some(song) = a.get(4) {
+        spg_tui::startup::load_initial(&mut app, std::path::Path::new(song));
+    }
     for c in keys.chars() {
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let code = match c { '\n' => KeyCode::Enter, '`' => KeyCode::Esc, c => KeyCode::Char(c) };

@@ -4,6 +4,8 @@ A keyboard-driven MIDI sequencer for macOS. It recreates the screens, menus and 
 
 > **Unofficial.** SPG Remake is an independent remake, written from scratch in Rust. It is not affiliated with, or endorsed by, Voyetra or its successors. "Sequencer Plus Gold" and "Voyetra" are trademarks of their respective owners. No code, text or data from the original program is included.
 
+![The View screen, with a seven-track song](docs/screenshot.png)
+
 ## What's in it
 - **Sequencer:** Main, View, Edit (piano roll), Note Edit, Step Record, MIDI Edit, Group/Arrange, Punch-In, Play Range, Markers, Tempo track, Transforms (Quantize, Super Quantize, Keysig and the rest), Jukebox, Notepad.
 - **Files:** native `.SPG` songs, Standard MIDI Files (load and save), and import of original `.SNG` songs.

@@ -11,7 +11,7 @@ use crate::theme::f;
 use crate::ui::{pad, rpad, Painter};
 use crossterm::event::{KeyCode, KeyEvent};
 use spg_engine::Cmd;
-use spg_io::instlib::{self, BlockDef, InstDef, Kind, Upload};
+use spg_io::instlib::{self, BlockDef, InstDef, Kind, Protocol, Upload};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -86,6 +86,9 @@ pub struct Receiving {
     pub queue: std::collections::VecDeque<Vec<u8>>,
     pub port: u8,
     pub sent: Instant,
+    /// The block is asked for, or is one of the original's (else the dump is started on
+    /// the instrument, and no reply is not an error).
+    pub asks: bool,
 }
 
 /// Swap / Copy / Erase in the Bank Arranger: the source range, then the destination.
@@ -148,6 +151,8 @@ pub struct LibState {
     pub setup_name: String,
     pub list: Option<ListWin>,
     pub opts: LibOptions,
+    /// The user's definition files that could not be read.
+    pub def_errors: Vec<String>,
 }
 
 /// Instrument definitions: INSTMENT.LIB from the Help path (where the original's
@@ -175,8 +180,12 @@ pub fn instruments(app: &mut App) -> &[InstDef] {
                 vec![]
             }
         };
-        // Newer instruments, after the original's list.
+        // Newer instruments, after the original's list: built in, then the user's own
+        // definition files (Librarian path, folder Instruments).
         l.extend(instlib::builtin());
+        let (mine, errors) = spg_io::instdef::load_dir(&user_defs_dir(app));
+        l.extend(mine);
+        app.lib.def_errors = errors;
         // Lines chosen before the library was found keep their instrument.
         if let Some(old) = app.lib.lib.replace(l) {
             let new = app.lib.lib.as_deref().unwrap_or(&[]);
@@ -188,11 +197,18 @@ pub fn instruments(app: &mut App) -> &[InstDef] {
     app.lib.lib.as_deref().unwrap_or(&[])
 }
 
+/// Where the user's own instrument definition files are.
+pub fn user_defs_dir(app: &App) -> PathBuf {
+    PathBuf::from(&app.cfg.lib_path).join("Instruments")
+}
+
 /// The INSTRUMENT LIST window on the current setup line.
 fn open_inst_win(app: &mut App) {
     instruments(app);
     if let Some(e) = app.lib.lib_error.clone() {
         app.msg(e);
+    } else if let Some(e) = app.lib.def_errors.first().cloned() {
+        app.msg(format!("Instrument file {e}"));
     }
     let cur = line(app).inst.and_then(|i| listed(app).iter().position(|&j| j == i)).unwrap_or(0);
     app.lib.inst_win = Some((cur, if cur < 14 { 0 } else { cur }, true));
@@ -563,8 +579,17 @@ fn send_line(app: &mut App, n: usize) {
     let Some(i) = l.inst else { return };
     let Some(d) = inst(app, Some(i)).cloned() else { return };
     let mut msgs = vec![];
+    // Controller snapshots: the line's program is sent as its controllers (there is no
+    // program memory to send a bank to).
+    let cc = d.blocks.first().is_some_and(|b| b.protocol == Protocol::Cc);
     if let Some(bank) = &l.bank {
         match read_bank(app, i, bank) {
+            Some(bk) if cc => {
+                let b = &d.blocks[0];
+                if let Some(p) = bk.blocks[0].get(l.prog as usize) {
+                    msgs.extend(b.cc_messages(l.channel, p));
+                }
+            }
             Some(bk) => {
                 for (b, progs) in d.blocks.iter().zip(&bk.blocks) {
                     msgs.extend(b.transmit(l.channel, progs));
@@ -573,7 +598,7 @@ fn send_line(app: &mut App, n: usize) {
             None => return app.msg(format!("Can't read bank {bank}")),
         }
     }
-    if l.prog_name.is_some() || l.bank.is_some() {
+    if !cc && (l.prog_name.is_some() || l.bank.is_some()) {
         msgs.push((vec![0xC0 | (l.channel.clamp(1, 16) - 1), l.prog & 0x7F], 0));
     }
     if msgs.is_empty() {
@@ -716,7 +741,15 @@ pub fn draw_arranger(app: &App, p: &mut Painter) {
     }
     if let Some(r) = &app.lib.recv {
         let name = inst_name(app, line(app).inst);
-        let l2 = if r.failed { "UPLOAD ERROR: Check instrument mode and channel.  Press F1 for instructions.".to_string() } else { format!("Received: {}", r.up.received()) };
+        let l2 = if r.failed {
+            "UPLOAD ERROR: Check instrument mode and channel.  Press F1 for instructions.".to_string()
+        } else if r.up.received() == 0 && !r.asks {
+            // Instruments that can't be asked (definition files): the user starts it.
+            let what = if r.up.block.protocol == Protocol::Cc { "Move the instrument's controls" } else { "Start the SysEx dump on the instrument" };
+            format!("{what}.  ◄─┘ ends, ESC cancels.")
+        } else {
+            format!("Received: {}", r.up.received())
+        };
         p.menu_text(&format!("PLEASE WAIT :- Uploading data from {name}"), &l2, t);
     }
 }
@@ -1027,7 +1060,12 @@ fn start_receive(app: &mut App) {
     let l = line(app);
     let mut queue: std::collections::VecDeque<Vec<u8>> = b.requests(l.channel).into_iter().map(|(m, _)| m).collect();
     let first = queue.pop_front();
-    app.lib.recv = Some(Receiving { side: app.lib.side, block: app.lib.block, up: Upload::new(&b, l.channel), last: Instant::now(), failed: false, queue, port: l.port, sent: Instant::now() });
+    let mut up = Upload::new(&b, l.channel);
+    // Front-panel dumps and snapshots go in from the highlighted program on.
+    if app.lib.sides[app.lib.side].bank.as_ref().is_some_and(|bk| bk.inst == arr_inst(app).map(|(i, _)| i).unwrap_or(usize::MAX)) {
+        up.start_at(app.lib.sides[app.lib.side].cursor);
+    }
+    app.lib.recv = Some(Receiving { side: app.lib.side, block: app.lib.block, up, last: Instant::now(), failed: false, asks: first.is_some() || !matches!(b.protocol, Protocol::Capture | Protocol::Cc), queue, port: l.port, sent: Instant::now() });
     if let Some(m) = first {
         app.engine.send(Cmd::SendNow(l.port, m));
     }
@@ -1035,15 +1073,20 @@ fn start_receive(app: &mut App) {
 
 /// Incoming SysEx while receiving.
 pub fn input(app: &mut App, bytes: &[u8]) {
-    if bytes.first() != Some(&0xF0) {
+    let Some(r) = app.lib.recv.as_mut() else { return };
+    if bytes.first() != Some(&0xF0) && r.up.block.protocol != Protocol::Cc {
         return;
     }
-    let Some(r) = app.lib.recv.as_mut() else { return };
     if r.up.feed(bytes) {
         r.last = Instant::now();
         r.failed = false;
         if r.up.done() {
             return finish_receive(app);
+        }
+        // A captured program can be several messages: the next request waits for a
+        // pause (tick).
+        if r.up.block.protocol == Protocol::Capture {
+            return;
         }
         if let Some(m) = r.queue.pop_front() {
             r.sent = Instant::now();
@@ -1056,8 +1099,12 @@ pub fn input(app: &mut App, bytes: &[u8]) {
 /// Called regularly: an upload that stops is an error after a few seconds.
 pub fn tick(app: &mut App) {
     if let Some(r) = app.lib.recv.as_mut() {
+        let capture = r.up.block.protocol == Protocol::Capture;
+        // Captured programs: the next request when the reply has gone quiet.
+        let replied = r.last > r.sent && r.last.elapsed() > Duration::from_millis(250);
+        let wait = Duration::from_millis(if capture { 2000 } else { 600 });
         // No reply to a per-program request: go on with the next one.
-        if !r.queue.is_empty() && r.sent.elapsed() > Duration::from_millis(600) {
+        if !r.queue.is_empty() && ((capture && replied) || r.sent.elapsed() > wait) {
             let m = r.queue.pop_front().unwrap();
             r.sent = Instant::now();
             r.last = Instant::now();
@@ -1068,9 +1115,10 @@ pub fn tick(app: &mut App) {
         if r.last.elapsed() > Duration::from_secs(4) {
             if r.up.received() > 0 {
                 finish_receive(app);
-            } else {
+            } else if r.asks {
                 r.failed = true;
             }
+            // Without requests the dump is started on the instrument: wait for it.
         }
     }
 }
@@ -1083,7 +1131,16 @@ fn finish_receive(app: &mut App) {
     let Some((i, d)) = arr_inst(app).map(|(i, d)| (i, d.clone())) else { return };
     let side = &mut app.lib.sides[r.side];
     let mut bank = side.bank.take().filter(|b| b.inst == i).unwrap_or_else(|| Bank::new(i, &d));
-    bank.blocks[r.block] = r.up.programs();
+    if matches!(r.up.block.protocol, Protocol::Capture | Protocol::Cc) {
+        // Only the programs that came in replace the bank's.
+        for (k, p) in r.up.slots().iter().enumerate() {
+            if let (Some(p), Some(slot)) = (p, bank.blocks[r.block].get_mut(k)) {
+                *slot = p.clone();
+            }
+        }
+    } else {
+        bank.blocks[r.block] = r.up.programs();
+    }
     bank.in_inst = true;
     bank.modified = true;
     side.bank = Some(bank);
@@ -1097,9 +1154,11 @@ fn transmit(app: &mut App) {
     }
     let Some(b) = block_def(app) else { return };
     let l = line(app);
-    let Some(bank) = app.lib.sides[app.lib.side].bank.as_ref() else { return };
+    let sd = &app.lib.sides[app.lib.side];
+    let Some(bank) = sd.bank.as_ref() else { return };
     let progs = bank.blocks.get(app.lib.block).cloned().unwrap_or_default();
-    let msgs = b.transmit(l.channel, &progs);
+    // A snapshot instrument holds one sound: the highlighted program.
+    let msgs = if b.protocol == Protocol::Cc { progs.get(sd.cursor).map(|p| b.cc_messages(l.channel, p)).unwrap_or_default() } else { b.transmit(l.channel, &progs) };
     app.engine.send(Cmd::SendSeq(l.port, msgs));
     if let Some(bank) = app.lib.sides[app.lib.side].bank.as_mut() {
         bank.in_inst = true;
@@ -1115,7 +1174,7 @@ fn audition(app: &mut App) {
     let Some(p) = sd.bank.as_ref().and_then(|bk| bk.blocks.get(app.lib.block)?.get(sd.cursor).cloned()) else { return };
     match b.audition(l.channel, &p) {
         Some(m) => {
-            app.engine.send(Cmd::SendSeq(l.port, vec![(m, 0)]));
+            app.engine.send(Cmd::SendSeq(l.port, m));
         }
         None => app.msg("This function cannot be used with this Instrument"),
     }
@@ -1160,15 +1219,19 @@ struct NamedBank {
     names: Vec<String>,
     /// SysEx per program (hex), empty for NAMES ONLY.
     programs: Vec<String>,
+    /// The other data blocks' programs (hex), for instruments with several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    more: Vec<Vec<String>>,
 }
 
 pub fn bank_bytes(app: &App) -> Option<Vec<u8>> {
     let (_, d) = arr_inst(app)?;
     let bank = app.lib.sides[app.lib.side].bank.as_ref()?;
-    // GENERIC / NAMES ONLY: names beside the data, so a small JSON file.
-    if d.blocks.first().is_some_and(|b| b.external_names()) {
-        let hex = |p: &Vec<u8>| p.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let nb = NamedBank { names: bank.names.clone(), programs: bank.blocks[0].iter().map(hex).collect() };
+    // GENERIC / NAMES ONLY, captured dumps, snapshots: programs by slot, names beside
+    // the data, so a small JSON file.
+    if d.blocks.first().is_some_and(|b| b.json_bank()) {
+        let hex = |v: &Vec<Vec<u8>>| v.iter().map(|p| p.iter().map(|b| format!("{b:02x}")).collect::<String>()).collect::<Vec<_>>();
+        let nb = NamedBank { names: bank.names.clone(), programs: hex(&bank.blocks[0]), more: bank.blocks[1..].iter().map(hex).collect() };
         return serde_json::to_vec_pretty(&nb).ok();
     }
     let mut out = vec![];
@@ -1192,14 +1255,16 @@ pub fn saved(app: &mut App, name: &str) {
 fn parse_bank(inst_i: usize, d: &InstDef, data: &[u8], name: &str) -> Option<Bank> {
     let mut bank = Bank::new(inst_i, d);
     bank.file = Some(name.to_uppercase());
-    if d.blocks.first().is_some_and(|b| b.external_names()) {
+    if d.blocks.first().is_some_and(|b| b.json_bank()) {
         let nb = serde_json::from_slice::<NamedBank>(data).ok()?;
         let unhex = |s: &String| (0..s.len() / 2).filter_map(|k| u8::from_str_radix(&s[2 * k..2 * k + 2], 16).ok()).collect::<Vec<u8>>();
         for (k, nm) in nb.names.into_iter().enumerate().take(bank.names.len()) {
             bank.names[k] = nm;
         }
-        for (k, p) in nb.programs.iter().enumerate().take(bank.blocks[0].len()) {
-            bank.blocks[0][k] = unhex(p);
+        for (b, progs) in std::iter::once(&nb.programs).chain(&nb.more).enumerate().take(bank.blocks.len()) {
+            for (k, p) in progs.iter().enumerate().take(bank.blocks[b].len()) {
+                bank.blocks[b][k] = unhex(p);
+            }
         }
         return Some(bank);
     }

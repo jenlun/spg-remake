@@ -1,0 +1,53 @@
+# Roland JD-990, from the owner's manual's MIDI Implementation (App. 49-56, model 57h).
+# Device ID = 10h + channel - 1 (unit number 17 on channel 1). Turn on the receive
+# switch for exclusive messages in the System setup. Card patches are not included.
+name = "ROLAND JD-990"
+ext = ".J99"
+
+[[block]]
+name = "INTERNAL PATCH"
+protocol = "roland_parts"
+programs = 64
+name_at = [0, 16]
+pause = 30
+[block.roland]
+model = 0x57
+base = "06 00 00 00"
+step = "00 01 00 00"
+# Patch Common & Effect (76h bytes), Tone A-D (5Ch bytes each): 486 bytes.
+parts = [
+  { at = "00 00", size = 118 },
+  { at = "00 76", size = 92, count = 4 },
+]
+
+[[block]]
+name = "INTERNAL PERFORM"
+protocol = "roland_parts"
+programs = 16
+name_at = [0, 16]
+pause = 30
+[block.roland]
+model = 0x57
+base = "05 00 00 00"
+step = "00 01 00 00"
+# Performance Common (30h bytes), Part 1-8 (0Ch bytes each): 144 bytes.
+parts = [
+  { at = "00 00", size = 48 },
+  { at = "00 30", size = 12, count = 8 },
+]
+
+[[block]]
+name = "RHYTHM SETUP"
+protocol = "roland_parts"
+programs = 1
+name_at = [0, 16]
+pause = 30
+[block.roland]
+model = 0x57
+base = "07 00 00 00"
+step = "01 00 00 00"
+# Rhythm Setup Common (3Ah bytes), Setup for notes 36-96 (6Ah bytes each).
+parts = [
+  { at = "00 00", size = 58 },
+  { at = "00 3A", size = 106, count = 61 },
+]

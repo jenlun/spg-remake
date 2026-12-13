@@ -1,0 +1,59 @@
+# E-mu Proteus 2000 user presets (Proteus Family SysEx: product 0Fh, editor 55h).
+# A preset is a dump header (55 10 01 / 55 10 03, preset number at bytes 7-8) and data
+# packets; the name is 16 characters at byte 45. Set the setup line's channel to the
+# Proteus's MIDI SysEx ID + 1. Receive asks for each preset (open loop); presets sent
+# from the front panel (Master menu, Send MIDI SysEx Data) are received too.
+name = "E-MU PROTEUS 2000"
+ext = ".P2K"
+
+[[block]]
+name = "USER BANK 0"
+protocol = "capture"
+programs = 128
+name_at = [45, 16]
+pause = 40
+request = "F0 18 0F ch 55 11 04 prog 00 00 00 F7"
+[block.capture]
+accept = "F0 18 0F ?? 55 10"
+start = ["F0 18 0F ?? 55 10 01", "F0 18 0F ?? 55 10 03"]
+number_at = [7, 0]
+emu_checksum = true
+
+[[block]]
+name = "USER BANK 1"
+protocol = "capture"
+programs = 128
+name_at = [45, 16]
+pause = 40
+request = "F0 18 0F ch 55 11 04 prog 01 00 00 F7"
+[block.capture]
+accept = "F0 18 0F ?? 55 10"
+start = ["F0 18 0F ?? 55 10 01", "F0 18 0F ?? 55 10 03"]
+number_at = [7, 128]
+emu_checksum = true
+
+[[block]]
+name = "USER BANK 2"
+protocol = "capture"
+programs = 128
+name_at = [45, 16]
+pause = 40
+request = "F0 18 0F ch 55 11 04 prog 02 00 00 F7"
+[block.capture]
+accept = "F0 18 0F ?? 55 10"
+start = ["F0 18 0F ?? 55 10 01", "F0 18 0F ?? 55 10 03"]
+number_at = [7, 256]
+emu_checksum = true
+
+[[block]]
+name = "USER BANK 3"
+protocol = "capture"
+programs = 128
+name_at = [45, 16]
+pause = 40
+request = "F0 18 0F ch 55 11 04 prog 03 00 00 F7"
+[block.capture]
+accept = "F0 18 0F ?? 55 10"
+start = ["F0 18 0F ?? 55 10 01", "F0 18 0F ?? 55 10 03"]
+number_at = [7, 384]
+emu_checksum = true

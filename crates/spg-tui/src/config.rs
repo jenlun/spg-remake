@@ -142,6 +142,11 @@ pub fn ensure_dirs(c: &Config) {
             let _ = std::fs::create_dir_all(p);
         }
     }
+    // The user's own instrument definitions for the Librarian.
+    let lib = std::path::Path::new(&c.lib_path);
+    if lib.starts_with(&base) && lib.is_dir() && !lib.join("Instruments").exists() {
+        let _ = std::fs::create_dir_all(lib.join("Instruments"));
+    }
     let orig = std::path::Path::new(&c.help_path);
     if orig.starts_with(&base) && orig.is_dir() && !orig.join("READ ME.txt").exists() {
         let _ = std::fs::write(orig.join("READ ME.txt"), ORIGINAL_README);

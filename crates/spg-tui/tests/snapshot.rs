@@ -658,3 +658,56 @@ fn librarian_without_instment_lib() {
     assert!(l.len() > 100);
     assert_eq!(l[app.lib.lines[0].inst.unwrap()].name.trim(), "ROLAND JV-1080");
 }
+
+#[test]
+fn librarian_definition_files() {
+    let mut app = piano_app();
+    let dir = std::env::temp_dir().join(format!("spg_lib_defs_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Instruments")).unwrap();
+    std::fs::write(dir.join("Instruments/mine.toml"), "name = \"My Synth\"\next = \"MYS\"\n[[block]]\nname = \"SOUNDS\"\nprotocol = \"capture\"\nprograms = 16\n[block.capture]\naccept = \"F0 7D\"\n").unwrap();
+    std::fs::write(dir.join("Instruments/broken.toml"), "name = 3\n").unwrap();
+    app.cfg.help_path = "/usr".into();
+    app.cfg.lib_path = dir.to_string_lossy().to_string();
+    app.files.dir = dir.clone();
+    let l = spg_tui::librarian::instruments(&mut app);
+    let find = |n: &str| l.iter().position(|d| d.name == n).unwrap();
+    let (mini, mine) = (find("MOOG MINITAUR"), find("MY SYNTH"));
+    assert_eq!(app.lib.def_errors.len(), 1);
+    assert!(app.lib.def_errors[0].starts_with("broken.toml"), "{:?}", app.lib.def_errors);
+    // Minitaur on channel 3: Receive records its controllers into the highlighted slot.
+    app.lib.lines[0].inst = Some(mini);
+    app.lib.lines[0].channel = 3;
+    press(&mut app, "xar");
+    let r = render(&app);
+    assert!(r.contains("Move the instrument's controls"), "{r}");
+    spg_tui::librarian::input(&mut app, &[0xB2, 3, 64]);
+    spg_tui::librarian::input(&mut app, &[0xB2, 81, 100]);
+    spg_tui::librarian::input(&mut app, &[0xB2, 1, 5]); // the mod wheel is not part of a sound
+    press(&mut app, "\n");
+    let p = app.lib.sides[0].bank.as_ref().unwrap().blocks[0][0].clone();
+    assert_eq!((p[3], p[81], p[1]), (64, 100, 0xFF));
+    press(&mut app, "N");
+    press(&mut app, "Fat Bass\n");
+    // Saved and loaded again: names and values by slot.
+    let json = spg_tui::librarian::bank_bytes(&app).unwrap();
+    spg_tui::librarian::load_bank(&mut app, &json, "MINI");
+    let b = app.lib.sides[0].bank.as_ref().unwrap();
+    assert_eq!((b.names[0].as_str(), b.blocks[0][0][81]), ("Fat Bass", 100));
+    println!("{}", render(&app));
+    // A user's capture instrument: a front-panel dump goes in from the cursor on and
+    // keeps the programs around it.
+    press(&mut app, "`");
+    app.lib.lines[0].inst = Some(mine);
+    press(&mut app, "a");
+    app.lib.sides[0].bank = None;
+    press(&mut app, "r");
+    spg_tui::librarian::input(&mut app, &[0xF0, 0x7D, 1, 0xF7]);
+    press(&mut app, "\n");
+    press(&mut app, "vvr");
+    spg_tui::librarian::input(&mut app, &[0xF0, 0x7D, 2, 0xF7]);
+    spg_tui::librarian::input(&mut app, &[0xF0, 0x43, 0, 0xF7]); // not this instrument's
+    press(&mut app, "\n");
+    let b = app.lib.sides[0].bank.as_ref().unwrap();
+    assert_eq!(&b.blocks[0][..3], &[vec![0xF0, 0x7D, 1, 0xF7], vec![], vec![0xF0, 0x7D, 2, 0xF7]]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

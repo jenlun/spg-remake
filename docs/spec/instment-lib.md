@@ -73,14 +73,37 @@ Caution: `midiconfig` falls back to destination 0 when an index or name doesn't 
   - PATCH: all 128 patches with names, in 44 DT1 packets of 256 data bytes (the last 128), every checksum correct. Transmit now uses 256-byte packets too;
   - PERFORMANCE dumps break off part way: once after one message, which hung the D-70 until it was restarted; once after 16 of 64 performances. This is a known SysEx problem with older D-70 firmware. The Librarian keeps the programs that arrived.
 
-## Built-in definitions (not in the 1992 library)
-- **ROLAND JV-1080** (`.J80`), from the owner's manual's MIDI Implementation:
-  - model 6Ah; device ID 10h + (channel − 1), so channel 1 is unit number 17;
-  - 4-byte addresses; user patch n at `11 nn 00 00`;
-  - Patch Common (48h bytes, name = first 12) at `00 00`;
-  - Patch Tone 1–4 (101h = 129 bytes) at `10 00`, `12 00`, `14 00`, `16 00`;
-  - one RQ1 per patch, size `00 00 17 01`; the reply is DT1 packets per part, and Transmit sends 5 DT1 messages per patch.
-- **E-mu Proteus 2000:** its owner's manual documents only the front-panel "Send MIDI SysEx Data", not the message formats. No definition yet.
+## Newer instruments (not in the 1992 library)
+Defined in TOML files (`crates/spg-io/instruments/`, format in [docs/instruments.md](../instruments.md)), listed after the original's 144. Users can add their own in `<Librarian path>/Instruments`.
+
+| Instrument | Blocks | Source | Status |
+|---|---|---|---|
+| ROLAND JV-1080 (`.J80`) | USER PATCH (128), USER PERFORM (32) | owner's manual, MIDI Implementation (model 6Ah) | patches built from the manual's RQ1 example; not yet tried on the unit |
+| ROLAND JD-990 (`.J99`) | INTERNAL PATCH (64), INTERNAL PERFORM (16), RHYTHM SETUP | owner's manual App. 49–56 (model 57h) | addresses checked against the manual's examples; not yet tried |
+| E-MU PROTEUS 2000 (`.P2K`) | USER BANK 0–3 (128 each) | Proteus family SysEx, as used by the open-source editor prodatum | not yet tried |
+| YAMAHA TX816 (`.TX8`) | VOICE DATA (32) | DX7 32-voice bulk format | same format as the verified DX7 |
+| NORD LEAD A1, ELEKTRON DIGITAKT / DIGITONE, MOOG SLIM PHATTY | captured SysEx | formats not published | not yet tried |
+| MOOG MINITAUR (`.MTR`) | SNAPSHOTS (64) | owner's manual, MIDI CC tables | not yet tried |
+
+- **JV-1080:**
+  - device ID 10h + (channel − 1), so channel 1 is unit number 17;
+  - 4-byte addresses, user patch n at `11 nn 00 00`: Patch Common (48h bytes, name = first 12) at `00 00`, Patch Tone 1–4 (101h bytes) at `10 00`, `12 00`, `14 00`, `16 00`;
+  - user performance n at `10 nn 00 00`: Performance Common (40h bytes) at `00 00`, Parts 1–16 (13h bytes) at `10 00`–`1F 00`;
+  - one RQ1 per program covering all its parts.
+- **JD-990:**
+  - patch I-11…I-88 at `06 nn 00 00`, 486 bytes (Common & Effect 76h, Tones A–D 5Ch each, contiguous); name 16 characters at 0;
+  - performance at `05 nn 00 00`, 144 bytes;
+  - rhythm setup at `07 00 00 00`, 6524 bytes (Common 3Ah, then 61 notes of 6Ah);
+  - the manual asks for at least 25 ms between DT1 messages, so Transmit waits 30 ms.
+- **Proteus 2000:**
+  - request `F0 18 0F id 55 11 04 nl nm 00 00 F7` (open loop, preset number nl + 128·nm; id = channel − 1, so set Ch to the SysEx ID + 1);
+  - a preset comes back as a header (`55 10 01` closed loop / `55 10 03` open loop, preset number at bytes 7–8) and data packets (`55 10 02` / `55 10 04`; the last is shorter than 253 bytes);
+  - name: 16 characters at byte 45 of the dump. A packet's checksum (byte before F7) is the 1's complement of the sum of its bytes from offset 9; renaming fixes it;
+  - received presets are placed by their number; Transmit rewrites the number to the slot.
+- **Roland receive:** a DT1 packet is placed byte by byte at its address, so it doesn't matter how the instrument cuts its reply into packets.
+- **Captured SysEx (protocol `capture`):** whatever the instrument sends (or sends for a request), filtered by its manufacturer bytes. A program is one message, or a run starting with a "start" message. Receive puts them in from the highlighted slot (or by program number) and keeps the rest of the bank; it ends when the instrument has been quiet for 4 seconds, or with Enter.
+- **Controller snapshots (protocol `cc`):** a program is the values of the listed controllers. Receive records them as they come in, on the line's channel. Audition, Transmit (the highlighted program) and the Setup line (its Prog#) send them; there is no program change.
+- Bank files of `capture` and `cc` instruments are JSON (programs by slot, plus names), like GENERIC's.
 
 ## The Librarian in SPG (what is built)
 - **Where INSTMENT.LIB is read from:** the Help path first (the original wanted it in the program's directory), then the Librarian path, then `~/.config/spg`. Without it, the Instrument window shows "Unable to find INSTMENT.LIB file." and lists only the built-in instruments. Setup and Bank files live in the Librarian path (Config L).

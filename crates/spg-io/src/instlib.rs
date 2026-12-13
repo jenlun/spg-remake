@@ -8,6 +8,11 @@
 //!   pairs (Oberheim Matrix-1000);
 //! - Roland: one RQ1 request at the block's address, data back in DT1 packets
 //!   addressed within the block (Roland D-70).
+//!
+//! Newer instruments (not in the 1992 library) come from definition files in the same
+//! terms (`crate::instdef`, built-ins in `crates/spg-io/instruments/`), which add three
+//! protocols: Roland with 4-byte addresses, capture (whatever SysEx the instrument sends
+//! from its front panel) and CC snapshots (instruments without SysEx presets).
 
 use anyhow::{bail, Result};
 
@@ -20,17 +25,42 @@ const FIRST_SLOT: usize = 0x73;
 /// Data bytes per Roland DT1 packet when transmitting (as the D-70 sends its dumps).
 const ROLAND_PACKET: usize = 256;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Protocol {
     Bulk,
     PerProgram,
     Roland,
     /// GENERIC: no requests; every SysEx message that comes in is the next program, and
     /// Transmit sends them back as they are. Also NAMES ONLY / PAUSE (no data at all).
+    #[default]
     Generic,
     /// Roland with 4-byte addresses, one program made of separately addressed parts
-    /// (JV-1080: Patch Common + 4 Patch Tones). Built-in definitions only.
+    /// (JV-1080: Patch Common + 4 Patch Tones). Definition files only.
     RolandParts,
+    /// The SysEx the instrument sends (from its front panel, or for a request), kept as
+    /// it came: a program is one message, or a run of messages that starts with one
+    /// matching `Capture::start`. Definition files only.
+    Capture,
+    /// A program is a set of controller values (instruments without SysEx presets).
+    /// Receive records the controllers that come in; sending a program sends them all.
+    Cc,
+}
+
+/// How `Protocol::Capture` tells its messages apart.
+#[derive(Clone, Debug, Default)]
+pub struct Capture {
+    /// Only messages that start like this belong to the instrument (None = any byte).
+    pub accept: Vec<Option<u8>>,
+    /// A message that starts like one of these begins a new program; others continue
+    /// the current one. Empty: every message is a program.
+    pub start: Vec<Vec<Option<u8>>>,
+    /// The program number in the first message: byte offset (14 bits, low 7 first) and
+    /// the number of the block's first program. It places received programs, and is
+    /// rewritten when a program is sent from another slot.
+    pub number: Option<(usize, usize)>,
+    /// E-mu packets: the byte before F7 is the 1's complement of the sum of the bytes
+    /// from offset 9 (fixed after renaming).
+    pub emu_checksum: bool,
 }
 
 /// Address layout for `Protocol::RolandParts` (all addresses 7-bit packed).
@@ -46,7 +76,7 @@ pub struct RolandParts {
     pub parts: Vec<(u32, usize)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct BlockDef {
     pub name: String,
     pub programs: usize,
@@ -62,6 +92,11 @@ pub struct BlockDef {
     /// header, 5 audition trailer (raw, up to the FF 02 end mark).
     pub templates: [Vec<u8>; 6],
     pub roland: Option<RolandParts>,
+    /// Pause after each message when transmitting, ms (0: 20 ms).
+    pub pause: u64,
+    pub capture: Option<Capture>,
+    /// Cc: the controllers of a program, in the order they are sent.
+    pub ccs: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,29 +128,7 @@ fn cp437(c: u8) -> char {
 /// Instruments added to the original's list (not in INSTMENT.LIB, which is from 1992),
 /// written from the manufacturers' published SysEx documentation.
 pub fn builtin() -> Vec<InstDef> {
-    // Roland JV-1080 owner's manual, MIDI Implementation: model 6Ah, device = unit# − 1
-    // (17 → 10h), 4-byte addresses; User patch n at 11 nn 00 00: Patch Common (48h bytes,
-    // name = first 12) at 00 00, Patch Tone 1-4 (101h = 129 bytes) at 10 00, 12 00, 14 00,
-    // 16 00 (the manual's RQ1 example for USER:02 tone 2: 11 01 12 00, size 00 00 01 01).
-    let tone = 129;
-    let jv_patch = BlockDef {
-        name: "USER PATCH".into(),
-        programs: 128,
-        size: 72 + 4 * tone,
-        encoding: 1,
-        protocol: Protocol::RolandParts,
-        name_off: 0,
-        name_len: 12,
-        templates: Default::default(),
-        roland: Some(RolandParts {
-            model: 0x6A,
-            dev_base: 0x10,
-            base: 0x11 << 21,
-            step: 1 << 14,
-            parts: vec![(0, 72), (0x10 << 7, tone), (0x12 << 7, tone), (0x14 << 7, tone), (0x16 << 7, tone)],
-        }),
-    };
-    vec![InstDef { id: 1001, name: "ROLAND JV-1080".into(), ext: ".J80".into(), flags: 0, blocks: vec![jv_patch] }]
+    crate::instdef::builtin()
 }
 
 /// Read the whole library.
@@ -182,7 +195,7 @@ fn parse_block(b: &[u8]) -> BlockDef {
         name_off: p(0x5C + 17),
         name_len: p(0x5C + 19),
         templates,
-        roland: None,
+        ..Default::default()
     }
 }
 
@@ -287,9 +300,23 @@ impl BlockDef {
         self.name_off == 0xFFFF
     }
 
-    /// Decoded bytes per program.
+    /// Bank files hold the programs by slot (JSON) rather than as the SysEx they are sent
+    /// as: names beside the data, captured dumps, controller snapshots.
+    pub fn json_bank(&self) -> bool {
+        self.external_names() || matches!(self.protocol, Protocol::Capture | Protocol::Cc)
+    }
+
+    /// Decoded bytes per program (0: programs of any length, as received).
     pub fn program_len(&self) -> usize {
-        self.size / self.encoding
+        self.size / self.encoding.max(1)
+    }
+
+    fn pause_ms(&self) -> u64 {
+        if self.pause == 0 {
+            20
+        } else {
+            self.pause
+        }
     }
 
     fn encode(&self, d: &[u8]) -> Vec<u8> {
@@ -321,12 +348,12 @@ impl BlockDef {
             (finish(m), pause)
         };
         match self.protocol {
-            Protocol::Generic => vec![],
-            Protocol::PerProgram => (0..self.programs).map(one).collect(),
+            Protocol::Generic | Protocol::Cc => vec![],
+            Protocol::Capture if self.templates[0].is_empty() => vec![],
+            Protocol::PerProgram | Protocol::Capture => (0..self.programs).map(one).collect(),
             Protocol::RolandParts => {
                 let r = self.roland.as_ref().unwrap();
-                let (last_off, last_size) = *r.parts.last().unwrap();
-                let size = add7(last_off, last_size as u32);
+                let size = r.span();
                 (0..self.programs)
                     .map(|p| {
                         let a = program_addr(r, p);
@@ -367,6 +394,24 @@ impl BlockDef {
                 })
                 .collect(),
             Protocol::Generic => programs.iter().filter(|p| !p.is_empty()).map(|p| (p.clone(), 20)).collect(),
+            Protocol::Capture => {
+                let c = self.capture.clone().unwrap_or_default();
+                let mut out = vec![];
+                for (i, p) in programs.iter().enumerate() {
+                    for (k, mut m) in split_sysex(p).into_iter().enumerate() {
+                        if let (0, Some((at, base))) = (k, c.number) {
+                            if m.len() > at + 2 {
+                                let n = base + i;
+                                m[at] = (n & 0x7F) as u8;
+                                m[at + 1] = ((n >> 7) & 0x7F) as u8;
+                            }
+                        }
+                        out.push((m, self.pause_ms()));
+                    }
+                }
+                out
+            }
+            Protocol::Cc => programs.iter().flat_map(|p| self.cc_messages(channel, p)).collect(),
             Protocol::RolandParts => {
                 let r = self.roland.as_ref().unwrap();
                 let dev = r.dev_base + channel.clamp(1, 16) - 1;
@@ -374,15 +419,18 @@ impl BlockDef {
                 for (p, data) in programs.iter().enumerate() {
                     let mut at = 0;
                     for &(off, size) in &r.parts {
-                        let a = add7(program_addr(r, p), lin7(off));
-                        let mut body = be4(a).to_vec();
-                        body.extend_from_slice(&data[at..(at + size).min(data.len())]);
+                        let part = &data[at.min(data.len())..(at + size).min(data.len())];
                         at += size;
-                        let mut m = vec![0xF0, 0x41, dev, r.model, 0x12];
-                        m.extend(&body);
-                        m.push(roland_checksum(&body));
-                        m.push(0xF7);
-                        out.push((m, 20));
+                        for (k, chunk) in part.chunks(ROLAND_PACKET).enumerate() {
+                            let a = add7(program_addr(r, p), off + (k * ROLAND_PACKET) as u32);
+                            let mut body = be4(a).to_vec();
+                            body.extend_from_slice(chunk);
+                            let mut m = vec![0xF0, 0x41, dev, r.model, 0x12];
+                            m.extend(&body);
+                            m.push(roland_checksum(&body));
+                            m.push(0xF7);
+                            out.push((m, self.pause_ms()));
+                        }
                     }
                 }
                 out
@@ -405,8 +453,20 @@ impl BlockDef {
         }
     }
 
+    /// Cc: the controller messages of one program (unset controllers are left out).
+    pub fn cc_messages(&self, channel: u8, program: &[u8]) -> Vec<(Vec<u8>, u64)> {
+        let st = 0xB0 | (channel.clamp(1, 16) - 1);
+        self.ccs
+            .iter()
+            .filter_map(|&cc| program.get(cc as usize).filter(|&&v| v < 0x80).map(|&v| (vec![st, cc, v], 2)))
+            .collect()
+    }
+
     /// Send one program to the instrument's edit buffer (Audition), if it has one.
-    pub fn audition(&self, channel: u8, program: &[u8]) -> Option<Vec<u8>> {
+    pub fn audition(&self, channel: u8, program: &[u8]) -> Option<Vec<(Vec<u8>, u64)>> {
+        if self.protocol == Protocol::Cc {
+            return Some(self.cc_messages(channel, program));
+        }
         if self.templates[4].is_empty() {
             return None;
         }
@@ -414,12 +474,16 @@ impl BlockDef {
         let ctx = Ctx { channel, data: Some(&enc), decoded: Some(program), ..Default::default() };
         let (mut m, _) = expand(&self.templates[4], &ctx);
         m.extend(expand(&self.templates[5], &ctx).0);
-        Some(finish(m))
+        Some(vec![(finish(m), 0)])
     }
 
     pub fn program_name(&self, data: &[u8]) -> String {
+        if self.external_names() {
+            return String::new();
+        }
         let n = data.get(self.name_off..(self.name_off + self.name_len).min(data.len())).unwrap_or(&[]);
         n.iter()
+            .take_while(|&&c| !(c == 0 && self.protocol == Protocol::Capture))
             .map(|&c| {
                 let c = c & 0x7F;
                 // 6-bit names (Oberheim) and control codes as letters.
@@ -431,6 +495,9 @@ impl BlockDef {
     }
 
     pub fn set_program_name(&self, data: &mut [u8], name: &str) {
+        if self.external_names() || data.len() < self.name_off + self.name_len {
+            return;
+        }
         let mut chars = name.chars().map(|c| if c.is_ascii() { c as u8 } else { b'?' });
         for i in 0..self.name_len {
             let c = chars.next().unwrap_or(b' ');
@@ -438,6 +505,65 @@ impl BlockDef {
                 *b = if self.encoding == 2 { c & 0x3F } else { c };
             }
         }
+        if self.capture.as_ref().is_some_and(|c| c.emu_checksum) {
+            emu_fix_checksum(data, self.name_off);
+        }
+    }
+}
+
+/// The SysEx messages in a byte string (F0 … F7 each).
+pub fn split_sysex(d: &[u8]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = vec![];
+    let mut cur: Option<Vec<u8>> = None;
+    for &b in d {
+        if b == 0xF0 {
+            cur = Some(vec![b]);
+        } else if let Some(m) = cur.as_mut() {
+            m.push(b);
+            if b == 0xF7 {
+                out.push(cur.take().unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// E-mu: recompute the checksum of the packet that holds byte `at` of a dump.
+fn emu_fix_checksum(data: &mut [u8], at: usize) {
+    let mut start = 0;
+    while start < data.len() {
+        let Some(len) = data[start..].iter().position(|&b| b == 0xF7).map(|e| e + 1) else { return };
+        if at < start + len {
+            if len > 11 {
+                let sum: u32 = data[start + 9..start + len - 2].iter().map(|&b| b as u32).sum();
+                data[start + len - 2] = (!sum & 0x7F) as u8;
+            }
+            return;
+        }
+        start += len;
+    }
+}
+
+fn matches(p: &[Option<u8>], m: &[u8]) -> bool {
+    m.len() >= p.len() && p.iter().zip(m).all(|(p, &b)| p.is_none_or(|p| p == b))
+}
+
+impl RolandParts {
+    /// Address span of one program (the RQ1 size): the end of the last part.
+    pub fn span(&self) -> u32 {
+        self.parts.iter().map(|&(o, s)| o + s as u32).max().unwrap_or(0)
+    }
+
+    /// Where address offset `a` (within a program) lands in the program's data.
+    fn locate(&self, a: u32) -> Option<usize> {
+        let mut start = 0;
+        for &(o, s) in &self.parts {
+            if a >= o && a < o + s as u32 {
+                return Some(start + (a - o) as usize);
+            }
+            start += s;
+        }
+        None
     }
 }
 
@@ -470,26 +596,51 @@ pub struct Upload {
     data: Vec<Option<Vec<u8>>>,
     roland: Vec<u8>,
     roland_got: usize,
-    /// RolandParts: parts received per program.
-    parts_got: Vec<usize>,
+    /// RolandParts: which bytes of each program have come in.
+    got: Vec<Vec<bool>>,
+    /// Capture / Cc: the slot the next program goes to, and the program being received
+    /// (usize::MAX: one outside the block, skipped).
+    next: usize,
+    cur: Option<usize>,
 }
 
 impl Upload {
     pub fn new(block: &BlockDef, channel: u8) -> Self {
+        let parts = block.protocol == Protocol::RolandParts;
         Upload {
             block: block.clone(),
             channel,
             data: vec![None; block.programs],
-            roland: vec![0; block.programs * block.size],
+            roland: if block.protocol == Protocol::Roland { vec![0; block.programs * block.size] } else { vec![] },
             roland_got: 0,
-            parts_got: vec![0; block.programs],
+            got: if parts { vec![vec![false; block.size]; block.programs] } else { vec![] },
+            next: 0,
+            cur: None,
         }
     }
 
-    /// Feed one complete SysEx message. True when it belonged to this block.
+    /// Capture / Cc: programs without a number of their own go to slots from `n` on.
+    pub fn start_at(&mut self, n: usize) {
+        self.next = n.min(self.block.programs);
+    }
+
+    /// Feed one complete message (SysEx; a controller change for Cc). True when it
+    /// belonged to this block.
     pub fn feed(&mut self, m: &[u8]) -> bool {
         let b = &self.block;
+        if b.protocol == Protocol::Cc {
+            let ch = self.channel.clamp(1, 16) - 1;
+            if m.len() != 3 || m[0] != 0xB0 | ch || !b.ccs.contains(&m[1]) || self.next >= b.programs {
+                return false;
+            }
+            self.data[self.next].get_or_insert_with(|| vec![0xFF; 128])[m[1] as usize] = m[2];
+            return true;
+        }
+        if m.first() != Some(&0xF0) {
+            return false;
+        }
         match b.protocol {
+            Protocol::Cc => false,
             Protocol::Generic => match self.data.iter().position(|d| d.is_none()) {
                 Some(i) => {
                     self.data[i] = Some(m.to_vec());
@@ -497,6 +648,33 @@ impl Upload {
                 }
                 None => false,
             },
+            Protocol::Capture => {
+                let c = b.capture.clone().unwrap_or_default();
+                if !matches(&c.accept, m) {
+                    return false;
+                }
+                let starts = c.start.is_empty() || c.start.iter().any(|s| matches(s, m));
+                match self.cur {
+                    Some(usize::MAX) if !starts => {}
+                    Some(i) if !starts => self.data[i].get_or_insert_with(Vec::new).extend_from_slice(m),
+                    _ => {
+                        let slot = match c.number {
+                            Some((at, base)) if m.len() > at + 2 => {
+                                let n = m[at] as usize | (m[at + 1] as usize) << 7;
+                                n.checked_sub(base).filter(|&s| s < b.programs).unwrap_or(usize::MAX)
+                            }
+                            _ if self.next < b.programs => self.next,
+                            _ => usize::MAX,
+                        };
+                        if slot != usize::MAX {
+                            self.data[slot] = Some(m.to_vec());
+                            self.next = slot + 1;
+                        }
+                        self.cur = Some(slot);
+                    }
+                }
+                true
+            }
             Protocol::Bulk => {
                 let (h, _) = expand(&b.templates[1], &Ctx { channel: self.channel, ..Default::default() });
                 if !m.starts_with(&h) || m.len() < h.len() + b.programs * b.size {
@@ -519,7 +697,8 @@ impl Upload {
                 false
             }
             Protocol::RolandParts => {
-                // F0 41 dev model 12 a1 a2 a3 a4 data… cs F7
+                // F0 41 dev model 12 a1 a2 a3 a4 data… cs F7. The instrument may cut a
+                // program into packets its own way: each byte goes where its address says.
                 let r = b.roland.as_ref().unwrap();
                 if m.len() < 12 || m[1] != 0x41 || m[3] != r.model || m[4] != 0x12 {
                     return false;
@@ -532,14 +711,16 @@ impl Upload {
                 if p >= b.programs {
                     return false;
                 }
-                let Some(k) = r.parts.iter().position(|&(o, _)| o == off) else { return false };
-                let start: usize = r.parts[..k].iter().map(|x| x.1).sum();
                 let data = &m[9..m.len() - 2];
-                let buf = self.data[p].get_or_insert_with(|| vec![0; b.size]);
-                let n = data.len().min(r.parts[k].1);
-                buf[start..start + n].copy_from_slice(&data[..n]);
-                self.parts_got[p] |= 1 << k;
-                true
+                let mut any = false;
+                for (j, &x) in data.iter().enumerate() {
+                    if let Some(i) = r.locate(off + j as u32) {
+                        self.data[p].get_or_insert_with(|| vec![0; b.size])[i] = x;
+                        self.got[p][i] = true;
+                        any = true;
+                    }
+                }
+                any
             }
             Protocol::Roland => {
                 // F0 41 dev model 12 a1 a2 a3 data… cs F7
@@ -571,23 +752,26 @@ impl Upload {
         }
     }
 
+    /// Everything has come in. Capture and Cc dumps end when the instrument goes quiet.
     pub fn done(&self) -> bool {
-        match &self.block.roland {
-            Some(r) => self.parts_got.iter().all(|&g| g == (1 << r.parts.len()) - 1),
-            None => self.data.iter().all(|d| d.is_some()),
+        match self.block.protocol {
+            Protocol::RolandParts => self.got.iter().all(|g| g.iter().all(|&x| x)),
+            Protocol::Capture | Protocol::Cc => false,
+            _ => self.data.iter().all(|d| d.is_some()),
         }
     }
 
     pub fn received(&self) -> usize {
         match self.block.protocol {
             Protocol::Roland => self.roland_got / self.block.size.max(1),
-            Protocol::Generic => self.data.iter().filter(|d| d.is_some()).count(),
-            Protocol::RolandParts => {
-                let all = (1 << self.block.roland.as_ref().map(|r| r.parts.len()).unwrap_or(0)) - 1;
-                self.parts_got.iter().filter(|&&g| g == all).count()
-            }
+            Protocol::RolandParts => self.got.iter().filter(|g| g.iter().all(|&x| x)).count(),
             _ => self.data.iter().filter(|d| d.is_some()).count(),
         }
+    }
+
+    /// The slots that came in (Capture / Cc go into a bank without replacing the rest).
+    pub fn slots(&self) -> &[Option<Vec<u8>>] {
+        &self.data
     }
 
     /// The programs (missing ones empty). A Roland dump that stops part way keeps the
@@ -668,7 +852,7 @@ mod tests {
         assert!(up.feed(m));
         assert_eq!(up.programs()[0], p);
         // Audition: single patch to the edit buffer (opcode 0D).
-        assert_eq!(&b.audition(1, &p).unwrap()[..5], &[0xF0, 0x10, 0x06, 0x0D, 0x00]);
+        assert_eq!(&b.audition(1, &p).unwrap()[0].0[..5], &[0xF0, 0x10, 0x06, 0x0D, 0x00]);
     }
 
     #[test]
@@ -719,4 +903,149 @@ mod tests {
         assert!(up.done());
         assert_eq!(up.programs(), progs);
     }
+
+    fn built(n: &str) -> InstDef {
+        builtin().into_iter().find(|d| d.name == n).unwrap()
+    }
+
+    #[test]
+    fn jd990_from_the_manual() {
+        let jd = built("ROLAND JD-990");
+        let b = &jd.blocks[0];
+        assert_eq!((b.programs, b.size), (64, 486));
+        // The manual's RQ1 example asks for part of patch I-51 (index 32) at 06 20 00 21;
+        // the whole patch is 06 20 00 00, size 00 00 03 66 (486 bytes).
+        assert_eq!(b.requests(1)[32].0, vec![0xF0, 0x41, 0x10, 0x57, 0x11, 0x06, 0x20, 0x00, 0x00, 0x00, 0x00, 0x03, 0x66, 0x71, 0xF7]);
+        let perf = &jd.blocks[1];
+        assert_eq!((perf.programs, perf.size), (16, 144));
+        let rhythm = &jd.blocks[2];
+        assert_eq!(rhythm.size, 6524); // Total size 00 32 7C
+        assert_eq!(&rhythm.requests(1)[0].0[9..13], &[0x00, 0x00, 0x32, 0x7C]);
+        // Round trip; the JD-990 may cut its reply differently from how we send.
+        let progs: Vec<Vec<u8>> = (0..64)
+            .map(|i| {
+                let mut v: Vec<u8> = (0..486).map(|k| ((i * 3 + k) % 100) as u8).collect();
+                b.set_program_name(&mut v, &format!("JD PATCH {i}"));
+                v
+            })
+            .collect();
+        let tx = b.transmit(1, &progs);
+        assert_eq!(tx.len(), 64 * 5);
+        // Tone B of patch I-12 (index 1) at 06 01 01 52, as in the manual's example.
+        assert_eq!(&tx[5 + 2].0[..9], &[0xF0, 0x41, 0x10, 0x57, 0x12, 0x06, 0x01, 0x01, 0x52]);
+        let mut up = Upload::new(b, 1);
+        for (m, _) in &tx {
+            assert!(up.feed(m));
+        }
+        assert!(up.done());
+        assert_eq!(up.programs(), progs);
+        // The same patches cut into 200-byte packets across the part boundaries.
+        let mut up = Upload::new(b, 1);
+        for (p, all) in progs.iter().enumerate() {
+            let a = program_addr(b.roland.as_ref().unwrap(), p);
+            for (k, chunk) in all.chunks(200).enumerate() {
+                let mut body = be4(add7(a, (k * 200) as u32)).to_vec();
+                body.extend_from_slice(chunk);
+                let mut m = vec![0xF0, 0x41, 0x10, 0x57, 0x12];
+                m.extend(&body);
+                m.push(roland_checksum(&body));
+                m.push(0xF7);
+                assert!(up.feed(&m));
+            }
+        }
+        assert!(up.done());
+        assert_eq!(b.program_name(&up.programs()[9]), "JD PATCH 9");
+    }
+
+    #[test]
+    fn jv1080_performances() {
+        let jv = built("ROLAND JV-1080");
+        let b = &jv.blocks[1];
+        assert_eq!((b.programs, b.size), (32, 64 + 16 * 19));
+        // USER:02 at 10 01 00 00, through Part 16 at 1F 00 (13h bytes): size 00 00 1F 13.
+        assert_eq!(&b.requests(1)[1].0[5..13], &[0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x13]);
+    }
+
+    fn proteus_preset(number: usize, name: &str) -> Vec<u8> {
+        let mut h = vec![0xF0, 0x18, 0x0F, 0x00, 0x55, 0x10, 0x03, (number & 0x7F) as u8, (number >> 7) as u8];
+        h.resize(35, 0x11);
+        h.push(0xF7);
+        let mut out = h;
+        for (pkt, len) in [(1usize, 255usize), (2, 100)] {
+            let mut m = vec![0xF0, 0x18, 0x0F, 0x00, 0x55, 0x10, 0x04, pkt as u8, 0];
+            let mut d: Vec<u8> = (0..len - 11).map(|k| (k % 90) as u8 + 0x20).collect();
+            if pkt == 1 {
+                d[..16].copy_from_slice(format!("{name:<16}").as_bytes());
+            }
+            let sum: u32 = d.iter().map(|&b| b as u32).sum();
+            m.extend(&d);
+            m.push((!sum & 0x7F) as u8);
+            m.push(0xF7);
+            out.extend(m);
+        }
+        out
+    }
+
+    #[test]
+    fn proteus_presets_are_captured_by_number() {
+        let p2k = built("E-MU PROTEUS 2000");
+        let b = &p2k.blocks[1];
+        // Request user preset 5 of bank 1, open loop: F0 18 0F id 55 11 04 05 01 00 00 F7.
+        assert_eq!(b.requests(1)[5].0, vec![0xF0, 0x18, 0x0F, 0x00, 0x55, 0x11, 0x04, 0x05, 0x01, 0x00, 0x00, 0xF7]);
+        let mut up = Upload::new(b, 1);
+        // Something else on the line is not taken.
+        assert!(!up.feed(&[0xF0, 0x43, 0x00, 0x09, 0xF7]));
+        for n in [130, 131] {
+            for m in split_sysex(&proteus_preset(n, &format!("Preset {n}"))) {
+                assert!(up.feed(&m));
+            }
+        }
+        // A preset of another bank is swallowed, not stored.
+        for m in split_sysex(&proteus_preset(5, "Bank 0")) {
+            up.feed(&m);
+        }
+        assert_eq!(up.received(), 2);
+        let mut progs = up.programs();
+        assert!(progs[0].is_empty());
+        assert_eq!(b.program_name(&progs[2]), "Preset 130");
+        assert_eq!(b.program_name(&progs[3]), "Preset 131");
+        // Rename: the packet checksum follows.
+        b.set_program_name(&mut progs[2], "Big Pad");
+        assert_eq!(b.program_name(&progs[2]), "Big Pad");
+        let pk = &split_sysex(&progs[2])[1];
+        let sum: u32 = pk[9..pk.len() - 2].iter().map(|&x| x as u32).sum();
+        assert_eq!(pk[pk.len() - 2], (!sum & 0x7F) as u8);
+        // Sent from slot 7 it becomes user preset 128 + 7.
+        let mut bank = vec![vec![]; 128];
+        bank[7] = progs[2].clone();
+        let tx = b.transmit(1, &bank);
+        assert_eq!(tx.len(), 3);
+        assert_eq!(&tx[0].0[7..9], &[7, 1]);
+    }
+
+    #[test]
+    fn front_panel_capture_and_cc_snapshot() {
+        let nord = built("NORD LEAD A1");
+        let b = &nord.blocks[0];
+        assert!(b.requests(1).is_empty() && b.json_bank());
+        let mut up = Upload::new(b, 1);
+        up.start_at(10);
+        assert!(up.feed(&[0xF0, 0x33, 1, 2, 0xF7]));
+        assert!(up.feed(&[0xF0, 0x33, 3, 4, 0xF7]));
+        assert!(!up.feed(&[0xF0, 0x7E, 0, 0xF7]));
+        assert_eq!(up.slots()[11].as_deref(), Some(&[0xF0, 0x33, 3, 4, 0xF7][..]));
+        assert_eq!(b.transmit(1, &up.programs()).len(), 2);
+
+        let mt = built("MOOG MINITAUR");
+        let b = &mt.blocks[0];
+        let mut up = Upload::new(b, 3);
+        up.start_at(4);
+        assert!(up.feed(&[0xB2, 3, 64]));
+        assert!(up.feed(&[0xB2, 81, 100]));
+        assert!(!up.feed(&[0xB0, 81, 1])); // other channel
+        assert!(!up.feed(&[0xB2, 64, 127])); // not a sound parameter
+        let p = up.slots()[4].clone().unwrap();
+        assert_eq!(b.audition(3, &p).unwrap(), vec![(vec![0xB2, 3, 64], 2), (vec![0xB2, 81, 100], 2)]);
+    }
 }
+

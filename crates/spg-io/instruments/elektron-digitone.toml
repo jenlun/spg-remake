@@ -1,0 +1,11 @@
+# Elektron Digitone. Its SysEx format is not published: data is kept as the instrument
+# sends it (Settings, SysEx Dump, Send) and sent back unchanged (SysEx Dump, Receive).
+name = "ELEKTRON DIGITONE"
+ext = ".DTN"
+
+[[block]]
+name = "SYSEX DATA"
+protocol = "capture"
+programs = 128
+[block.capture]
+accept = "F0 00 20 3C"

@@ -1,0 +1,12 @@
+# Clavia Nord Lead A1. Its SysEx format is not published: programs are kept as the
+# instrument sends them (MIDI menu, Dump One / Dump All) and sent back unchanged.
+# Name them with Name.
+name = "NORD LEAD A1"
+ext = ".NA1"
+
+[[block]]
+name = "PROGRAMS"
+protocol = "capture"
+programs = 128
+[block.capture]
+accept = "F0 33"

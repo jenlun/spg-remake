@@ -1,0 +1,35 @@
+# Roland JV-1080, from the owner's manual's MIDI Implementation (model 6Ah).
+# Device ID = 10h + channel - 1 (unit number 17 on channel 1). Expansion boards
+# (SR-JV80) are ROM and can't be dumped.
+name = "ROLAND JV-1080"
+ext = ".J80"
+
+[[block]]
+name = "USER PATCH"
+protocol = "roland_parts"
+programs = 128
+name_at = [0, 12]
+[block.roland]
+model = 0x6A
+base = "11 00 00 00"
+step = "00 01 00 00"
+# Patch Common (48h bytes), Patch Tone 1-4 (101h bytes each).
+parts = [
+  { at = "00 00", size = 72 },
+  { at = "10 00", size = 129, count = 4, stride = "02 00" },
+]
+
+[[block]]
+name = "USER PERFORM"
+protocol = "roland_parts"
+programs = 32
+name_at = [0, 12]
+[block.roland]
+model = 0x6A
+base = "10 00 00 00"
+step = "00 01 00 00"
+# Performance Common (40h bytes), Performance Part 1-16 (13h bytes each).
+parts = [
+  { at = "00 00", size = 64 },
+  { at = "10 00", size = 19, count = 16, stride = "01 00" },
+]

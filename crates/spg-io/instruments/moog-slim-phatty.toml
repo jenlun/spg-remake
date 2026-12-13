@@ -1,0 +1,11 @@
+# Moog Slim Phatty. Its preset SysEx is not published: presets are kept as the
+# instrument sends them (SysEx menu, Send Preset / Bulk Dump) and sent back unchanged.
+name = "MOOG SLIM PHATTY"
+ext = ".SPH"
+
+[[block]]
+name = "PRESETS"
+protocol = "capture"
+programs = 100
+[block.capture]
+accept = "F0 04"

@@ -23,6 +23,9 @@ If you own Sequencer Plus Gold 4.x, copy two files from its folder into `~/Docum
 
 SPG Remake works without them. The Librarian then lists only its built-in instruments.
 
+### Newer instruments
+Besides the original's list, the Librarian knows the Roland JV-1080 and JD-990, E-mu Proteus 2000, Yamaha TX816, Nord Lead A1, Elektron Digitakt and Digitone, and Moog Slim Phatty and Minitaur. You can add your own instruments as small text files: see [docs/instruments.md](docs/instruments.md).
+
 ## Using it
 - **F1** shows the function keys. Menu commands are the capitalised first letters, as in the original.
 - **F3, then H** (Hardware Configuration): map ports 1–16 to any CoreMIDI destination, or to the virtual "SPG Out" port.

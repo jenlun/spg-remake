@@ -1,0 +1,15 @@
+# Yamaha TX816: eight TF1 modules, each a DX7 on its own channel. Use one setup line
+# per module. 32-voice bulk dump as documented for the DX7 (format 09h).
+name = "YAMAHA TX816"
+ext = ".TX8"
+
+[[block]]
+name = "VOICE DATA"
+protocol = "bulk"
+programs = 32
+size = 128
+name_at = [118, 10]
+request = "F0 43 ch|20 09 F7"
+reply = "F0 43 ch 09 20 00"
+send = "F0 43 ch 09 20 00 data"
+trailer = "csum F7"

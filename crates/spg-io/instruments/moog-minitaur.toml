@@ -1,0 +1,12 @@
+# Moog Minitaur: no presets over SysEx, but every sound parameter has a MIDI CC (owner's
+# manual, MIDI CC tables). A program is a snapshot of those controllers: Receive records
+# the ones that come in (turn MIDI Output on in the global settings and move the knobs,
+# or play them in from an editor); Audition and the Setup send them.
+name = "MOOG MINITAUR"
+ext = ".MTR"
+
+[[block]]
+name = "SNAPSHOTS"
+protocol = "cc"
+programs = 64
+ccs = [3, 12, 13, 82, 86, 87, 70, 71, 17, 18, 15, 16, 27, 19, 21, 20, 22, 89, 81, 65, 92, 83, 5, 23, 24, 25, 28, 29, 30, 72, 73, 7, 90, 91, 107, 108]

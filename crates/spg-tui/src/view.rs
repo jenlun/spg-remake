@@ -142,13 +142,7 @@ pub fn draw(app: &App, p: &mut Painter) {
     p.put(gx, top, &ruler, lab);
     p.put(gx - 3, top, "Bars→", lab);
     // Playback follows the cursor bar on the current track.
-    let st = app.engine.status();
-    let play_bar = if st.transport != Transport::Stopped {
-        app.song.tracks[app.cur_track].measure_at(st.tick.max(0), app.song.ppq).map(|(i, _)| i)
-    } else {
-        None
-    };
-    let cursor_bar = play_bar.unwrap_or(app.view.bar);
+    let cursor_bar = play_bar(app).unwrap_or(app.view.bar);
     let sel = sel_rect(app);
     let block_tracks = app.hmulti.as_ref().map(|h| h.block(app.cur_track));
     for r in 0..nrows {
@@ -380,6 +374,32 @@ fn header_ruler(app: &App, ncols: usize) -> String {
         }
     }
     line.into_iter().collect()
+}
+
+/// The bar being played on the current track, counting on in the default meter
+/// past the track's end (an empty or short track still shows the position).
+fn play_bar(app: &App) -> Option<usize> {
+    let st = app.engine.status();
+    if st.transport == Transport::Stopped {
+        return None;
+    }
+    let t = st.tick.max(0);
+    let ppq = app.song.ppq;
+    let tr = &app.song.tracks[app.cur_track];
+    if let Some((i, _)) = tr.measure_at(t, ppq) {
+        return Some(i);
+    }
+    let past = (t - tr.length(ppq)) / app.song.default_ts.bar_len(ppq);
+    Some(tr.measures.len() + past as usize)
+}
+
+/// While playing, page the bar grid so the played bar stays on screen.
+pub fn follow_play(app: &mut App) {
+    let Some(b) = play_bar(app) else { return };
+    let (_, ncols) = grid_geom(app, term_size().0);
+    if b < app.view.left || b >= app.view.left + ncols {
+        app.view.left = b;
+    }
 }
 
 fn ensure_visible(app: &mut App) {

@@ -697,6 +697,9 @@ impl App {
     /// One pass of the UI loop: engine notices, and the status message timeout.
     pub fn tick(&mut self) {
         self.poll_engine();
+        if self.screen() == ScreenId::View && self.window.is_none() {
+            crate::view::follow_play(self);
+        }
         if let Some((_, t)) = &self.message {
             if t.elapsed() > std::time::Duration::from_secs(6) {
                 self.message = None;

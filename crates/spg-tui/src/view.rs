@@ -378,7 +378,7 @@ fn header_ruler(app: &App, ncols: usize) -> String {
 
 /// The bar being played on the current track, counting on in the default meter
 /// past the track's end (an empty or short track still shows the position).
-fn play_bar(app: &App) -> Option<usize> {
+pub(crate) fn play_bar(app: &App) -> Option<usize> {
     let st = app.engine.status();
     if st.transport == Transport::Stopped {
         return None;

@@ -14,7 +14,7 @@ use spg_core::model::{EventClass, EventKind, Track};
 use spg_core::render::tempo_map;
 use spg_core::time::{note_name, Unit, FLAT_NAMES, SHARP_NAMES};
 use spg_core::Tick;
-use spg_engine::{Cmd, Transport};
+use spg_engine::Cmd;
 use spg_midi::InMsg;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,13 +152,7 @@ fn bar_len(app: &App) -> Tick {
 
 /// Bar actually displayed (follows playback).
 fn shown_bar(app: &App) -> usize {
-    let st = app.engine.status();
-    if st.transport != Transport::Stopped {
-        if let Some((b, _)) = track(app).measure_at(st.tick.max(0), ppq(app)) {
-            return b;
-        }
-    }
-    bar(app)
+    crate::view::play_bar(app).unwrap_or(bar(app))
 }
 
 /// Pitch label (3 columns) by Accidentals mode.

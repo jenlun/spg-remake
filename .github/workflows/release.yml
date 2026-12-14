@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Use the workflow's build script (an older tag may predate it)
+        run: git checkout ${{ github.sha }} -- scripts/make-app.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -68,7 +71,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: scripts/make-app.sh
+        run: |
+          scripts/make-app.sh
+          xcrun stapler validate "dist/SPG-Remake-$VERSION.dmg"
 
       - name: Publish the release
         env:

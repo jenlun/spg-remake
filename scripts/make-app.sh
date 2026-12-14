@@ -7,6 +7,8 @@
 #   SPG_SIGN_ID="Developer ID Application: Name (TEAMID)"   codesign identity
 #   SPG_NOTARY=profile-name    a `xcrun notarytool store-credentials` profile; the dmg
 #                              is then notarized and stapled.
+#   or, instead of a profile (CI), an Apple ID with an app-specific password:
+#   APPLE_ID=you@example.com  APPLE_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx  APPLE_TEAM_ID=TEAMID
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH
@@ -74,8 +76,20 @@ rm -rf $STAGE
 if [ -n "${SPG_SIGN_ID:-}" ]; then
   codesign --force --timestamp -s "$SPG_SIGN_ID" "$DMG"
 fi
+NOTARY_ARGS=()
 if [ -n "${SPG_NOTARY:-}" ]; then
-  xcrun notarytool submit "$DMG" --keychain-profile "$SPG_NOTARY" --wait
+  NOTARY_ARGS=(--keychain-profile "$SPG_NOTARY")
+elif [ -n "${APPLE_ID:-}" ]; then
+  NOTARY_ARGS=(--apple-id "$APPLE_ID" --team-id "${APPLE_TEAM_ID:?}" --password "${APPLE_APP_PASSWORD:?}")
+fi
+if [ ${#NOTARY_ARGS[@]} -gt 0 ]; then
+  OUT=$(xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait --timeout 30m --output-format json)
+  echo "$OUT"
+  ID=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' <<<"$OUT" | head -1)
+  if ! grep -q '"status" *: *"Accepted"' <<<"$OUT"; then
+    [ -n "$ID" ] && xcrun notarytool log "$ID" "${NOTARY_ARGS[@]}"
+    echo "Notarization failed"; exit 1
+  fi
   xcrun stapler staple "$DMG"
   spctl -a -t open --context context:primary-signature -vv "$DMG"
 fi

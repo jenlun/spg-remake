@@ -1,5 +1,9 @@
 # SPG Remake
 
+[![CI](https://github.com/jenlun/spg-remake/actions/workflows/ci.yml/badge.svg)](https://github.com/jenlun/spg-remake/actions/workflows/ci.yml)
+[![Release](https://github.com/jenlun/spg-remake/actions/workflows/release.yml/badge.svg)](https://github.com/jenlun/spg-remake/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/jenlun/spg-remake)](https://github.com/jenlun/spg-remake/releases/latest)
+
 A keyboard-driven MIDI sequencer for macOS. It recreates the screens, menus and key commands of Voyetra's DOS classic **Sequencer Plus Gold 4.x**, character for character, and runs on CoreMIDI with every MIDI interface the Mac can see.
 
 > **Unofficial.** SPG Remake is an independent remake, written from scratch in Rust. It is not affiliated with, or endorsed by, Voyetra or its successors. "Sequencer Plus Gold" and "Voyetra" are trademarks of their respective owners. No code, text or data from the original program is included.

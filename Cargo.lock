@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "midi-capture"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coremidi",
 ]
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "sng-dump"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "spg-core",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "spg"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "spg-core",
@@ -2677,14 +2677,14 @@ dependencies = [
 
 [[package]]
 name = "spg-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "spg-engine"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coremidi",
  "cpal",
@@ -2697,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "spg-gui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "spg-io"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "spg-midi"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "coremidi",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "spg-tui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "syx-bridge"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coremidi",
  "spg-io",

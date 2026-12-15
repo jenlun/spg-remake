@@ -10,7 +10,7 @@ crossterm = "0.29"
 fontdue = "0.9.5"
 ratatui = "0.30"
 softbuffer = "0.4.8"
-spg-tui = { version = "0.2.0", path = "../spg-tui" }
+spg-tui = { version = "0.2.1", path = "../spg-tui" }
 winit = "0.30.13"
 
 [dev-dependencies]

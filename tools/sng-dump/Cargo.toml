@@ -6,5 +6,5 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-spg-core = { version = "0.2.1", path = "../../crates/spg-core" }
-spg-io = { version = "0.2.1", path = "../../crates/spg-io" }
+spg-core = { version = "0.3.0", path = "../../crates/spg-core" }
+spg-io = { version = "0.3.0", path = "../../crates/spg-io" }

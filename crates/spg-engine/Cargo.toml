@@ -9,8 +9,8 @@ cpal = "0.18.2"
 crossbeam-channel = "0.5.17"
 parking_lot = "0.13.0"
 serde = { version = "1.0.230", features = ["derive"] }
-spg-core = { version = "0.2.1", path = "../spg-core" }
-spg-midi = { version = "0.2.1", path = "../spg-midi" }
+spg-core = { version = "0.3.0", path = "../spg-core" }
+spg-midi = { version = "0.3.0", path = "../spg-midi" }
 
 [dev-dependencies]
 coremidi = "0.9.2"

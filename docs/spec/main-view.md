@@ -51,7 +51,7 @@ Source: printed pp. 39–70 (PDF 52–84).
 | Pt | 1..number of ports. Cannot be changed while playing. Ctrl-O |
 | Ch | 1–16. Cannot be changed while playing. Ctrl-C |
 | Gp | A–Z or `.` |
-| Prg | 0–127 or `.`. Sent once at the start of play. Ctrl-P |
+| Prg | 0–127 or `.`. Sent once at the start of play. Ctrl-P. Remake addition: a changed Prg is also sent at once (only when Options Programs is On), for browsing presets |
 | Trans | `oct:semi` plus `↑` or `↓`, e.g. `1:0↑`, `0:6↑`, `2:8↓`. `-----` = none. Applied at playback only. `+ -` move a semitone, `[ ]` an octave. A Chromatic display mode (e.g. `M3`) is chosen in Config |
 | Quant | `---`, 4 8 16 32 64, 4t 8t 16t 32t 64t. Applied at playback only |
 | Loop | `ON` / `----` |

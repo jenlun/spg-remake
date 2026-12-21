@@ -435,6 +435,7 @@ pub fn ctrl_key(app: &mut App, c: char) {
                 a.checkpoint();
                 a.song.tracks[t].program = Some(n as u8);
                 a.sync();
+                send_program(a, t);
             });
             app.hint("Press ESC to avoid making a change");
         }
@@ -692,6 +693,23 @@ fn commit_edit(app: &mut App, buf: &str) {
         _ => {}
     }
     app.sync();
+    if field == Field::Prg {
+        send_program(app, t);
+    }
+}
+
+/// Modern addition (SpG sent Prg only at the start of playback): a changed Prg is sent at
+/// once on the track's port and channel, so presets can be browsed with + -. Follows the
+/// Options Programs setting: nothing is sent when it is Off or Dynamic.
+pub fn send_program(app: &mut App, t: usize) {
+    if app.cfg.engine.programs != spg_engine::Programs::On {
+        return;
+    }
+    let tr = &app.song.tracks[t];
+    if let Some(p) = tr.program {
+        let ch = (tr.channel.clamp(1, 16) - 1) as u8;
+        app.engine.send(spg_engine::Cmd::SendNow(tr.port, vec![0xC0 | ch, p & 0x7F]));
+    }
 }
 
 /// "Enter QUANTIZE value : 16" (typed after a digit in the Quant column); 0 turns it off,
@@ -801,4 +819,7 @@ fn step_field(app: &mut App, field: Field, c: char) {
         Field::Name | Field::Mute => {}
     }
     app.sync();
+    if field == Field::Prg {
+        send_program(app, t);
+    }
 }

@@ -85,6 +85,7 @@ tools/sng-dump/  hex/structure dumper used for .SNG reverse engineering
   - Tempo map ↔ seconds, for SMPTE display and the DDL calculator.
   - Smart/fixed/current time-signature source resolution.
 - **Undo:** SpG had none. Add a single global snapshot undo stack as a modern safety net, bound to a key the original doesn't use (proposed `Ctrl-U`). Everything else stays faithful.
+- **Title screen and updates:** the start-up title follows the original's layout (`references/golden/_.txt`) with our own logo and text and the current version. The .app checks the latest GitHub release at start (`check_updates` in config.toml) and asks on the title screen; Yes downloads the .dmg, verifies it (notarized, signed by our team, the offered version), swaps the bundle and restarts (`spg-tui/src/update.rs`, `splash.rs`). `SPG_UPDATE_AS=x.y.z` pretends to be an older version for testing.
 
 ### spg-midi and spg-engine: timing and MIDI interfaces
 - Use the `coremidi` crate directly rather than midir, because it gives:

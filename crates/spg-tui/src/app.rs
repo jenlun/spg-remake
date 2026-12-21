@@ -183,6 +183,11 @@ pub struct App {
     pub started: Instant,
     /// Last position (stopped) for status display.
     pub position: Tick,
+    /// Title screen shown at start (splash.rs).
+    pub splash: Option<crate::splash::Splash>,
+    /// Update check / install in the background (update.rs).
+    pub updater: Option<crate::update::Updater>,
+    pub update_offered: bool,
 }
 
 impl App {
@@ -236,6 +241,9 @@ impl App {
             barnum: (true, true, false),
             started: Instant::now(),
             position: 0,
+            splash: None,
+            updater: None,
+            update_offered: false,
         };
         app.help_texts = crate::help::load(&app.cfg.help_path);
         app.push_cfg();
@@ -697,6 +705,9 @@ impl App {
     /// One pass of the UI loop: engine notices, and the status message timeout.
     pub fn tick(&mut self) {
         self.poll_engine();
+        if self.splash.is_some() || self.updater.is_some() {
+            crate::splash::tick(self);
+        }
         if self.screen() == ScreenId::View && self.window.is_none() {
             crate::view::follow_play(self);
         }
@@ -765,6 +776,9 @@ impl App {
         if self.prompt.is_some() {
             self.prompt_key(k);
             return;
+        }
+        if self.splash.is_some() {
+            return crate::splash::key(self);
         }
         self.message = None;
         if self.transport() == spg_engine::Transport::WaitingSync {

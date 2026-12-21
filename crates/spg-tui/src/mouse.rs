@@ -41,6 +41,12 @@ fn menu_hit(app: &App, x: u16, y: u16) -> Option<char> {
 }
 
 pub fn handle(app: &mut App, m: MouseEvent) {
+    if app.splash.is_some() && app.prompt.is_none() {
+        if let MouseEventKind::Down(_) = m.kind {
+            crate::splash::key(app);
+        }
+        return;
+    }
     let (x, y) = canvas(m.column, m.row);
     match m.kind {
         MouseEventKind::ScrollUp => key(app, KeyCode::Up),

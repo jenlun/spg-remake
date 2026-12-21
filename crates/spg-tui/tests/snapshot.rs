@@ -711,3 +711,22 @@ fn librarian_definition_files() {
     assert_eq!(&b.blocks[0][..3], &[vec![0xF0, 0x7D, 1, 0xF7], vec![], vec![0xF0, 0x7D, 2, 0xF7]]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn title_screen() {
+    use spg_tui::update::{Release, State, Updater};
+    let mut app = demo_app();
+    app.splash = Some(spg_tui::splash::Splash::new());
+    println!("{}", render(&app));
+    app.updater = Some(Updater::with_state(State::Available(Release { version: "9.9.9".into(), dmg_url: String::new() })));
+    app.tick();
+    let s = render(&app);
+    println!("{s}");
+    assert!(s.contains("SPG Remake 9.9.9 is available. Update now?"));
+    assert!(s.contains(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
+    // No answers on the title: Esc closes the question, then the title.
+    app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc));
+    app.splash.as_mut().unwrap().since -= std::time::Duration::from_secs(3);
+    app.tick();
+    assert!(app.splash.is_none());
+}

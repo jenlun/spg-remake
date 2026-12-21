@@ -14,11 +14,13 @@ pub mod mouse;
 pub mod notepad;
 pub mod options;
 pub mod setup;
+pub mod splash;
 pub mod startup;
 pub mod status;
 pub mod tempo_win;
 pub mod theme;
 pub mod ui;
+pub mod update;
 pub mod view;
 pub mod windows;
 pub mod xforms;
@@ -58,6 +60,10 @@ pub fn draw(app: &App, frame: &mut Frame) {
         return;
     }
     let mut p = Painter::new(buf, full, &theme);
+    if app.splash.is_some() {
+        splash::draw(app, &mut p);
+        return draw_prompt(app, &mut p);
+    }
     match app.screen() {
         ScreenId::Main => main_screen::draw(app, &mut p),
         ScreenId::View => view::draw(app, &mut p),

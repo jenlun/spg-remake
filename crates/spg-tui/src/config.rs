@@ -115,6 +115,8 @@ pub struct Config {
     pub default_group_a: bool,
     pub tracks: usize,
     pub tempo: u16,
+    /// Look for a newer release on GitHub when the .app starts (modern addition).
+    pub check_updates: bool,
 }
 
 /// Where a new installation keeps its files: ~/Documents/SPG Remake.
@@ -201,6 +203,7 @@ impl Default for Config {
             default_group_a: false,
             tracks: spg_core::DEFAULT_TRACKS,
             tempo: 120,
+            check_updates: true,
         }
     }
 }

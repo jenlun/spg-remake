@@ -67,6 +67,10 @@ fn main() -> Result<()> {
     config::ensure_dirs(&cfg);
     let engine = spg_engine::start(ports, cfg.engine.clone());
     let mut app = App::new(cfg, engine);
+    app.splash = Some(spg_tui::splash::Splash::new());
+    if spg_tui::update::should_check(app.cfg.check_updates) {
+        app.updater = Some(spg_tui::update::Updater::check());
+    }
     if let Some(p) = song_file {
         spg_tui::startup::load_initial(&mut app, &p);
     }

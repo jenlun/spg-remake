@@ -43,6 +43,7 @@ cargo run -p spg -- --list-ports
 - Public at github.com/jenlun/spg-remake. Only `main` and tags are pushed; nothing from `references/` (manual, goldens, INSTMENT.LIB, BASHELP.SEQ, SpG files) may be committed.
 - Version: bump `Cargo.toml` and every internal `version = "x.y.z", path = …` dependency (crates/*, tools/*).
 - `scripts/release.sh VERSION` tags `vVERSION` and pushes the tag; the Release workflow (`.github/workflows/release.yml`) then builds the universal app and dmg, signs, notarizes and staples it, and creates the GitHub release. Its secrets are listed at the top of the workflow.
+- The in-app updater (`spg-tui/src/update.rs`) reads the latest release from the GitHub API and needs its `.dmg` asset, notarized, holding an app signed by team `PPRXWT4D8E` whose CFBundleShortVersionString equals the tag without `v`. A release built ad hoc fails that check and is not installed.
 - `scripts/release.sh VERSION --local` builds on this Mac instead. Set `SPG_SIGN_ID` (Developer ID Application identity) and `SPG_NOTARY` (a notarytool keychain profile) to sign and notarize; without them the build is ad hoc.
 - `docs/screenshot.png`: `cargo run -p spg-gui --example screenshot -- OUT.ppm KEYS 2 25 SONG`, then `sips -s format png`. Use a song of our own, never a Voyetra demo.
 

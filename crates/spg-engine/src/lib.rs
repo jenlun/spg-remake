@@ -303,6 +303,47 @@ struct ExtSync {
     start_tick: Tick,
     last_clock: u64,
     bpm: f64,
+    meter: ClockMeter,
+}
+
+/// Tempo of an external MIDI clock, averaged over the last two beats (48 clocks)
+/// so per-clock jitter cancels out. `shown` is the whole-number value for the
+/// status line; it moves only when the average is clearly off it, so it does
+/// not flicker between two neighbours.
+#[derive(Default)]
+struct ClockMeter {
+    /// Host times of the last clocks, in nanoseconds.
+    times: std::collections::VecDeque<u64>,
+    shown: f64,
+}
+
+impl ClockMeter {
+    const WINDOW: usize = 49;
+
+    /// Add a clock at `ns`; returns the averaged tempo once two clocks are in.
+    fn push(&mut self, ns: u64) -> Option<f64> {
+        if let Some(&last) = self.times.back() {
+            let inst = 60.0e9 / (24.0 * ns.saturating_sub(last).max(1) as f64);
+            if !(8.0..400.0).contains(&inst) {
+                // A gap (clock stopped) or garbage: start averaging afresh.
+                self.times.clear();
+            }
+        }
+        self.times.push_back(ns);
+        while self.times.len() > Self::WINDOW {
+            self.times.pop_front();
+        }
+        let n = self.times.len();
+        if n < 2 {
+            return None;
+        }
+        let span = (self.times[n - 1] - self.times[0]) as f64;
+        let bpm = 60.0e9 * (n - 1) as f64 / (24.0 * span);
+        if self.shown == 0.0 || (bpm - self.shown).abs() >= 0.8 {
+            self.shown = bpm.round();
+        }
+        Some(bpm)
+    }
 }
 
 struct Playing {
@@ -876,12 +917,8 @@ impl Engine {
                 }
             }
             0xF8 => {
-                if self.ext.last_clock > 0 && h > self.ext.last_clock {
-                    let dt = host_to_nanos(h - self.ext.last_clock) as f64 / 1e9;
-                    let inst = 60.0 / (24.0 * dt);
-                    if (8.0..400.0).contains(&inst) {
-                        self.ext.bpm = if self.ext.bpm > 0.0 { self.ext.bpm * 0.8 + inst * 0.2 } else { inst };
-                    }
+                if let Some(b) = self.ext.meter.push(host_to_nanos(h)) {
+                    self.ext.bpm = b;
                 }
                 self.ext.last_clock = h;
                 let bpm = self.ext.bpm;
@@ -895,7 +932,7 @@ impl Engine {
                         p.anchor_host = h;
                         p.anchor_tick = t;
                         p.anchor_secs = p.map.tick_to_secs(t);
-                        self.status.lock().bpm = bpm.round();
+                        self.status.lock().bpm = self.ext.meter.shown;
                     }
                 }
             }
@@ -1113,4 +1150,42 @@ fn beat_at(song: &Song, t: Tick, current_track: usize) -> (Tick, Option<bool>) {
     let beat = (within % bl == 0).then_some(within == 0);
     let next = bar_start + (within / bl + 1) * bl;
     (next.max(t + 1), beat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ClockMeter;
+
+    /// Clocks at 120.5 BPM with ±1 ms jitter: the shown value must settle and
+    /// stay put instead of flipping between 120 and 121.
+    #[test]
+    fn clock_meter_steady_with_jitter() {
+        let period = 60.0e9 / (24.0 * 120.5);
+        let mut m = ClockMeter::default();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut seed = 1u64;
+        for i in 0..2000u64 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let jitter = ((seed >> 33) % 2_000_001) as f64 - 1_000_000.0;
+            m.push(1_000_000_000 + (i as f64 * period + jitter) as u64);
+            if i > 96 {
+                seen.insert(m.shown as i64);
+            }
+        }
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert!((120.0..=121.0).contains(&(*seen.iter().next().unwrap() as f64)));
+    }
+
+    #[test]
+    fn clock_meter_follows_tempo_change() {
+        let mut m = ClockMeter::default();
+        let mut t = 0u64;
+        for bpm in [100.0, 140.0, 141.0, 140.0] {
+            for _ in 0..96 {
+                t += (60.0e9 / (24.0 * bpm)) as u64;
+                m.push(t);
+            }
+            assert_eq!(m.shown, bpm);
+        }
+    }
 }
